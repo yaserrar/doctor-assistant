@@ -1,0 +1,65 @@
+import 'server-only';
+import type { NextRequest } from 'next/server';
+import { z, ZodError } from 'zod';
+import { Prisma } from '~/generated/prisma/client';
+import { logger } from '~/server/config/logger';
+import { HttpError } from './errors';
+
+type Infer<T> = T extends z.ZodType ? z.output<T> : undefined;
+type RouteOptions<P, Q, B> = { params?: P; query?: Q; body?: B; status?: number };
+type HandlerContext<P, Q, B> = {
+  req: NextRequest;
+  params: Infer<P>;
+  query: Infer<Q>;
+  body: Infer<B>;
+};
+
+/**
+ * Thin route-handler wrapper: parse params/query/body with Zod → call the handler → serialise. Errors map
+ * to the client contract. Returning undefined → 204; returning a Response (SSE, file, redirect) passes it
+ * through. (Add an auth check here when the app gets sign-in: every route would go through it.)
+ */
+export function route<
+  P extends z.ZodType | undefined = undefined,
+  Q extends z.ZodType | undefined = undefined,
+  B extends z.ZodType | undefined = undefined,
+>(opts: RouteOptions<P, Q, B>, handler: (ctx: HandlerContext<P, Q, B>) => unknown) {
+  return async (req: NextRequest, ctx: { params: Promise<unknown> }) => {
+    try {
+      const params = opts.params ? opts.params.parse((await ctx?.params) ?? {}) : undefined;
+      const query = opts.query ? opts.query.parse(Object.fromEntries(req.nextUrl.searchParams)) : undefined;
+      const body = opts.body ? opts.body.parse(await req.json().catch(() => ({}))) : undefined;
+
+      const result = await handler({ req, params, query, body } as HandlerContext<P, Q, B>);
+      if (result instanceof Response) return result;
+      if (result === undefined) return new Response(null, { status: 204 });
+      return Response.json(result, { status: opts.status ?? 200 });
+    } catch (err) {
+      return toErrorResponse(err);
+    }
+  };
+}
+
+function toErrorResponse(err: unknown): Response {
+  if (err instanceof HttpError) {
+    return Response.json({ message: err.message, code: err.code, details: err.details }, { status: err.status });
+  }
+  if (err instanceof ZodError) {
+    const issues = err.issues.map((i) => ({
+      path: i.path.filter((p): p is string | number => typeof p !== 'symbol'),
+      message: i.message,
+    }));
+    return Response.json(
+      { message: issues[0]?.message ?? 'Check the highlighted fields.', code: 'VALIDATION_ERROR', issues },
+      { status: 400 },
+    );
+  }
+  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    if (err.code === 'P2025') return Response.json({ message: 'Not found.', code: 'NOT_FOUND' }, { status: 404 });
+    if (err.code === 'P2002') {
+      return Response.json({ message: 'This already exists.', code: 'CONFLICT' }, { status: 409 });
+    }
+  }
+  logger.error({ err }, 'Unhandled route error');
+  return Response.json({ message: 'Something went wrong. Try again.', code: 'INTERNAL' }, { status: 500 });
+}

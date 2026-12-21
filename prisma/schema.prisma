@@ -1,0 +1,12 @@
+// Prisma 7: the client is generated into src/generated/prisma (git-ignored; postinstall runs prisma generate).
+// The connection URL lives in prisma.config.ts (DATABASE_URL). After a change: npm run db:migrate -- --name <change>
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Add your models here, then: npm run db:migrate -- --name init
