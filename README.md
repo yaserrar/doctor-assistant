@@ -140,13 +140,13 @@ delivery reports move forward only, and an undeliverable prescription becomes re
 
 ## Delivery: what was run, what is proposed
 
-| Deliverable  | File                       | Run here                                                                      | Proposed (not run)                                  |
-| ------------ | -------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------- |
-| App, tests   | `src/`, `npm test`         | yes, see Tested commands                                                      |                                                     |
-| CI/CD        | `.github/workflows/ci.yml` | `actionlint` passes                                                           | the workflow itself, on GitHub                      |
-| Docker image | `Dockerfile`               | no (Docker is not installed on this machine)                                  | `docker compose up --build`, and the CI `image` job |
-| Production   | `docker-compose.prod.yml`  | no                                                                            | the deploy below                                    |
-| Google Cloud | `infra/main.tf`            | `terraform fmt -check`, `terraform init -backend=false`, `terraform validate` | `terraform plan` / `apply`                          |
+| Deliverable  | File                       | Run here                                                                      | Proposed (not run)                                                 |
+| ------------ | -------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| App, tests   | `src/`, `npm test`         | yes, see Tested commands                                                      |                                                                    |
+| CI/CD        | `.github/workflows/ci.yml` | `actionlint` passes                                                           | the workflow itself, on GitHub                                     |
+| Docker image | `Dockerfile`               | yes: built on the server, and by the CI `image` job                           |                                                                    |
+| Production   | `docker-compose.prod.yml`  | yes: https://ordonnances.asrar.software, deployed with the commands below     | automatic deploy from CI (needs `DEPLOY_HOST` and the SSH secrets) |
+| Google Cloud | `infra/main.tf`            | `terraform fmt -check`, `terraform init -backend=false`, `terraform validate` | `terraform plan` / `apply`                                         |
 
 **CI/CD** (`.github/workflows/ci.yml`). Triggers: pull requests, pushes on `main`, manual runs.
 
@@ -160,7 +160,7 @@ delivery reports move forward only, and an undeliverable prescription becomes re
 Any red step stops everything after it: a failing test never builds an image, a failing image never deploys.
 Pull requests stop after `image`. Deploys never overlap (`concurrency: deploy-production`).
 
-**Production (proposed).** On a server with Traefik and the shared PostgreSQL (`proxy` and `data` networks):
+**Production (run).** Live at https://ordonnances.asrar.software. On a server with Traefik and the shared PostgreSQL (`proxy` and `data` networks):
 
 ```bash
 git clone git@github.com:yaserrar/doctor-assistant.git /root/doctor-assistant && cd /root/doctor-assistant
