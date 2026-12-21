@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { fixture } from '~/test/cabinet';
 import { pdfText, readBilanText, type BilanReading } from './bilan';
-import { ConfigError, parseCabinetConfig, type CabinetConfig } from './config';
-import { decide, type Received } from './decide';
+import { ConfigError, parseCabinetConfig } from './config';
+import { decide, type CandidatePatient, type Received } from './decide';
 import { normalizePhone } from './phone';
 
 describe('normalizePhone', () => {
@@ -101,20 +101,24 @@ describe('reading a bilan', () => {
 });
 
 describe('decide', () => {
-  const config: CabinetConfig = parseCabinetConfig(`
-cabinet: { nom: Cabinet test }
-patients:
-  - { id: P01, telephone: '+33600000001', ordonnance: { fichier: ordonnance-P01.pdf, autorisee: true } }
-  - { id: P02, telephone: '+33600000002', ordonnance: { fichier: ordonnance-P02.pdf, autorisee: false } }
-  - { id: P03, telephone: '+33600000001', ordonnance: { fichier: ordonnance-P03.pdf, autorisee: true } }
-  - { id: P04, telephone: '+33600000004' }
-`);
+  const rx = (id: string, authorized: boolean) => ({
+    id: `rx-${id}`,
+    fileName: `ordonnance-${id}.pdf`,
+    sha256: id,
+    authorized,
+  });
+  const patients: CandidatePatient[] = [
+    { id: 'P01', phone: '33600000001', prescription: rx('P01', true) },
+    { id: 'P02', phone: '33600000002', prescription: rx('P02', false) },
+    { id: 'P03', phone: '33600000001', prescription: rx('P03', true) },
+    { id: 'P04', phone: '33600000004', prescription: null },
+  ];
   const pdf = (reading: Partial<BilanReading>): Received => ({
     kind: 'document',
     isPdf: true,
     reading: { patientIds: [], looksLikeLabResult: true, source: 'text', ...reading },
   });
-  const run = (sender: string, received: Received) => decide({ senderWaId: sender, received, config });
+  const run = (sender: string, received: Received) => decide({ senderWaId: sender, received, patients });
   const outcome = (sender: string, received: Received) => {
     const d = run(sender, received);
     return d.action === 'send' ? `send ${d.patient.id}` : d.outcome;

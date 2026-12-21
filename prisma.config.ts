@@ -5,6 +5,6 @@ config({ quiet: true }); // .env → process.env (values already set in the envi
 
 export default defineConfig({
   schema: 'prisma/schema.prisma',
-  migrations: { path: 'prisma/migrations' },
+  migrations: { path: 'prisma/migrations', seed: 'npm run db:seed' },
   datasource: { url: process.env['DATABASE_URL'] },
 });

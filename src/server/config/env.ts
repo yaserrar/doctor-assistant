@@ -25,7 +25,12 @@ const envSchema = z.object({
   WHATSAPP_APP_SECRET: optional,
   WHATSAPP_GRAPH_VERSION: withDefault('v25.0'),
 
-  // Folder holding cabinet.yaml (patients, authorised prescriptions) and ordonnances/ (the PDFs)
+  // Back-office login (/login, session checked in src/proxy.ts)
+  BACKOFFICE_USER: optional,
+  BACKOFFICE_PASSWORD: optional,
+  BACKOFFICE_SESSION_SECRET: optional,
+
+  // Initial import only (npm run db:seed): folder holding cabinet.yaml (patients, authorised prescriptions) and ordonnances/ (the PDFs)
   CONFIG_DIR: withDefault('config'),
 
   // Optional: reads the patient id of a scanned bilan (a PDF with no text). Without a key, such a bilan is
@@ -42,7 +47,10 @@ export type SecretKey =
   | 'WHATSAPP_ACCESS_TOKEN'
   | 'WHATSAPP_VERIFY_TOKEN'
   | 'WHATSAPP_APP_SECRET'
-  | 'GEMINI_API_KEY';
+  | 'GEMINI_API_KEY'
+  | 'BACKOFFICE_USER'
+  | 'BACKOFFICE_PASSWORD'
+  | 'BACKOFFICE_SESSION_SECRET';
 
 /** Returns the value of a secret variable, or throws naming the missing variable. */
 export function requireEnv(key: SecretKey): string {

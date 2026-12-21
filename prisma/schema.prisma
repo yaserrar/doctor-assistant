@@ -1,9 +1,9 @@
 // Prisma 7: the client is generated into src/generated/prisma (git-ignored; postinstall runs prisma generate).
 // The connection URL lives in prisma.config.ts (DATABASE_URL). After a change: npm run db:migrate -- --name <change>
 //
-// Patients and prescriptions are NOT stored here: they live in config/cabinet.yaml + config/ordonnances/, which the
-// doctor edits without touching code. The database keeps what happened: messages, the bilans received and every
-// prescription sent (the journal that prevents a second send).
+// Patients, their prescriptions (the PDFs themselves) and the practice's settings are edited in the back-office,
+// without touching code; config/cabinet.yaml is only the initial import (npm run db:seed). The database also keeps
+// what happened: messages, the bilans received and every prescription sent (the journal that prevents a second send).
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -11,6 +11,51 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+/// The practice, edited in the back-office (Réglages). A single row (id 1).
+model Settings {
+  id          Int      @id @default(1)
+  cabinetName String
+  timeZone    String   @default("Europe/Paris")
+  updatedAt   DateTime @updatedAt
+
+  @@map("settings")
+}
+
+/// A patient as the doctor knows them: the id written on their bilans and the WhatsApp number they write from.
+/// Several patients may share a number (a parent and children). Archived patients are ignored by the bot.
+model Patient {
+  id            String         @id // "P01": the id printed on the bilans
+  name          String?
+  phone         String // WhatsApp ID: international number, digits only
+  archivedAt    DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  prescriptions Prescription[]
+
+  @@index([phone])
+  @@map("patients")
+}
+
+/// A prescription PDF prepared by the doctor. A patient has at most one current prescription (replacedAt null);
+/// uploading a new one replaces it, and the old version is kept because dispatches point to it.
+model Prescription {
+  id         String     @id @default(cuid())
+  patientId  String
+  patient    Patient    @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  fileName   String
+  sha256     String
+  size       Int
+  data       Bytes
+  /// Sent automatically only once the doctor authorises it
+  authorized Boolean    @default(false)
+  createdAt  DateTime   @default(now())
+  replacedAt DateTime?
+  dispatches Dispatch[]
+
+  @@index([patientId, replacedAt])
+  @@map("prescriptions")
 }
 
 /// One WhatsApp thread with one phone number (wa_id = the number in international format, digits only).
@@ -33,6 +78,14 @@ enum MessageKind {
   TEXT
   DOCUMENT
   OTHER
+}
+
+/// What WhatsApp reports afterwards about a message we sent (status webhooks).
+enum Delivery {
+  SENT // accepted by WhatsApp's servers
+  DELIVERED // on the patient's phone
+  READ // opened by the patient
+  FAILED // could not be delivered
 }
 
 enum MessageStatus {
@@ -74,6 +127,9 @@ model Message {
   outcome        Outcome?
   status         MessageStatus
   error          String?
+  /// Outbound messages: delivery reported by WhatsApp
+  delivery       Delivery?
+  deliveryAt     DateTime?
   createdAt      DateTime      @default(now())
   attachment     Attachment?
   dispatches     Dispatch[]
@@ -100,8 +156,8 @@ model Attachment {
 
 enum DispatchStatus {
   PENDING // claimed, being sent
-  SENT
-  FAILED // can be claimed again by the patient's next bilan
+  SENT // accepted by WhatsApp (deliveredAt / readAt follow from the status webhooks)
+  FAILED // refused by WhatsApp, or reported undeliverable: can be claimed again by the patient's next bilan
 }
 
 /// One prescription sent to one patient. The unique key is what guarantees a single send: a second bilan, a retried
@@ -112,6 +168,8 @@ model Dispatch {
   patientId          String
   prescriptionFile   String
   prescriptionSha256 String
+  prescriptionId     String?
+  prescription       Prescription?  @relation(fields: [prescriptionId], references: [id], onDelete: SetNull)
   /// The number it went to (always the number the bilan came from)
   waId               String
   messageId          String // the inbound bilan that triggered it
@@ -121,7 +179,10 @@ model Dispatch {
   error              String?
   createdAt          DateTime       @default(now())
   sentAt             DateTime?
+  deliveredAt        DateTime?
+  readAt             DateTime?
 
   @@unique([patientId, prescriptionSha256])
+  @@index([createdAt])
   @@map("dispatches")
 }

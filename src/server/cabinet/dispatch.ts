@@ -17,6 +17,7 @@ export async function claimDispatch(input: {
   patientId: string;
   prescriptionFile: string;
   prescriptionSha256: string;
+  prescriptionId?: string;
   waId: string;
   messageId: string;
 }): Promise<Claim> {
@@ -30,7 +31,14 @@ export async function claimDispatch(input: {
   const key = { patientId: input.patientId, prescriptionSha256: input.prescriptionSha256 };
   const retried = await prisma.dispatch.updateMany({
     where: { ...key, status: 'FAILED' },
-    data: { status: 'PENDING', error: null, waId: input.waId, messageId: input.messageId },
+    data: {
+      status: 'PENDING',
+      error: null,
+      waId: input.waId,
+      messageId: input.messageId,
+      deliveredAt: null,
+      readAt: null,
+    },
   });
   const dispatch = await prisma.dispatch.findUniqueOrThrow({ where: { patientId_prescriptionSha256: key } });
   return retried.count === 1 ? { claimed: true, dispatch } : { claimed: false, existing: dispatch };

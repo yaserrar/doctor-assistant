@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '~/server/config/prisma';
 import { recordInbound } from '~/server/whatsapp/inbound';
 import type { InboundMessage } from '~/server/whatsapp/payload';
-import { defaultCabinetYaml, fixture, makeConfigDir, P01_PHONE, P02_PHONE, STRANGER_PHONE } from '~/test/cabinet';
+import { fixture, P01_PHONE, P02_PHONE, prescriptionFixture, seedCabinet, STRANGER_PHONE } from '~/test/cabinet';
 import { resetDatabase } from '~/test/db';
 import { claimDispatch } from './dispatch';
+import { setPatientArchived, setPrescriptionAuthorized, updatePatient, uploadPrescription } from './patients';
 import { processConversation, type Channel } from './process';
 
 type Sent =
@@ -64,25 +65,23 @@ function inbound(from: string, overrides: Partial<InboundMessage> = {}): Inbound
   };
 }
 
-let config: Awaited<ReturnType<typeof makeConfigDir>>;
 let wa: ReturnType<typeof fakeChannel>;
 
 beforeEach(async () => {
   await resetDatabase();
-  config = await makeConfigDir();
+  await seedCabinet();
   wa = fakeChannel({
     'bilan-P01': await fixture('bilan-P01.pdf'),
     'bilan-P02': await fixture('bilan-P02.pdf'),
     'not-a-pdf': Buffer.from('GIF89a…'),
   });
 });
-afterEach(() => config.remove());
 
 /** The patient sends a message; the bot handles it like the webhook would. */
 async function receive(message: InboundMessage) {
   const stored = await recordInbound(message);
   if (!stored) return null;
-  await processConversation(stored.conversation.id, { channel: wa.channel, configDir: config.dir });
+  await processConversation(stored.conversation.id, { channel: wa.channel });
   return prisma.message.findUniqueOrThrow({ where: { id: stored.message.id } });
 }
 
@@ -95,9 +94,7 @@ describe('a patient sends their bilan', () => {
     expect(wa.sent).toHaveLength(1);
     const [doc] = wa.documents();
     expect(doc).toMatchObject({ to: P01_PHONE, fileName: 'ordonnance-P01.pdf', replyTo: message.wamid });
-    expect(doc?.type === 'document' && doc.data.equals(await fixture('../config/ordonnances/ordonnance-P01.pdf'))).toBe(
-      true,
-    );
+    expect(doc?.type === 'document' && doc.data.equals(await prescriptionFixture('P01'))).toBe(true);
 
     const dispatch = await prisma.dispatch.findFirstOrThrow();
     expect(dispatch).toMatchObject({ patientId: 'P01', waId: P01_PHONE, status: 'SENT', outboundWamid: 'wamid.out.1' });
@@ -147,7 +144,7 @@ describe('no multiple sends', () => {
   it('two bilans arriving together still give one prescription', async () => {
     const a = await recordInbound(inbound(P01_PHONE));
     await recordInbound(inbound(P01_PHONE));
-    const deps = { channel: wa.channel, configDir: config.dir };
+    const deps = { channel: wa.channel };
     await Promise.all([processConversation(a!.conversation.id, deps), processConversation(a!.conversation.id, deps)]);
     expect(wa.documents()).toHaveLength(1);
     expect(await prisma.message.count({ where: { outcome: 'ALREADY_SENT' } })).toBe(1);
@@ -155,12 +152,12 @@ describe('no multiple sends', () => {
 
   it('never re-sends a send that was interrupted (it may already be on the patient’s phone)', async () => {
     const message = await recordInbound(inbound(P01_PHONE));
-    const { readPrescription } = await import('./config');
-    const prescription = await readPrescription(config.dir, 'ordonnance-P01.pdf');
+    const prescription = await prisma.prescription.findFirstOrThrow({ where: { patientId: 'P01' } });
     await prisma.dispatch.create({
       data: {
         patientId: 'P01',
         prescriptionFile: prescription.fileName,
+        prescriptionId: prescription.id,
         prescriptionSha256: prescription.sha256,
         waId: P01_PHONE,
         messageId: message!.message.id,
@@ -186,7 +183,11 @@ describe('no multiple sends', () => {
 
   it('sends a new prescription once the doctor replaces the PDF', async () => {
     await receive(inbound(P01_PHONE));
-    await config.writePrescription('ordonnance-P01.pdf', await fixture('../config/ordonnances/ordonnance-P02.pdf'));
+    await uploadPrescription(
+      'P01',
+      { fileName: 'ordonnance-P01-v2.pdf', data: await prescriptionFixture('P02') },
+      true,
+    );
     expect((await receive(inbound(P01_PHONE)))?.outcome).toBe('PRESCRIPTION_SENT');
     expect(wa.documents()).toHaveLength(2);
   });
@@ -207,21 +208,27 @@ describe('no wrong recipient', () => {
   });
 
   it('holds a prescription the doctor has not authorised', async () => {
-    await config.writeYaml(
-      defaultCabinetYaml.replace('ordonnance-P01.pdf, autorisee: true', 'ordonnance-P01.pdf, autorisee: false'),
-    );
+    const prescription = await prisma.prescription.findFirstOrThrow({ where: { patientId: 'P01' } });
+    await setPrescriptionAuthorized(prescription.id, false);
     expect((await receive(inbound(P01_PHONE)))?.outcome).toBe('NO_PRESCRIPTION');
     expect(wa.documents()).toHaveLength(0);
   });
 
-  it('applies a configuration change to the next message, without a restart', async () => {
-    await config.writeYaml(defaultCabinetYaml.replace("'+33 6 00 00 00 01'", "'+33 6 00 00 00 77'"));
+  it('applies a change made in the back-office to the next message', async () => {
+    await updatePatient('P01', { name: '', phone: '+33 6 00 00 00 77' });
     expect((await receive(inbound(P01_PHONE)))?.outcome).toBe('UNKNOWN_SENDER');
     expect((await receive(inbound('33600000077')))?.outcome).toBe('PRESCRIPTION_SENT');
   });
 
-  it('sends nothing while the configuration is broken', async () => {
-    await config.writeYaml('cabinet: [');
+  it('ignores an archived patient', async () => {
+    await setPatientArchived('P01', true);
+    expect((await receive(inbound(P01_PHONE)))?.outcome).toBe('UNKNOWN_SENDER');
+    await setPatientArchived('P01', false);
+    expect((await receive(inbound(P01_PHONE)))?.outcome).toBe('PRESCRIPTION_SENT');
+  });
+
+  it('sends nothing while the practice is not set up', async () => {
+    await prisma.settings.deleteMany();
     const handled = await receive(inbound(P01_PHONE));
     expect(handled).toMatchObject({ outcome: 'CONFIG_ERROR', status: 'PROCESSED' });
     expect(wa.documents()).toHaveLength(0);

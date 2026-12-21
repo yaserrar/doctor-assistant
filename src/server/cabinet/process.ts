@@ -1,14 +1,14 @@
 import 'server-only';
 import type { Conversation, Message, Outcome } from '~/generated/prisma/client';
-import { env } from '~/server/config/env';
 import { logger } from '~/server/config/logger';
 import { prisma } from '~/server/config/prisma';
 import { downloadMedia, markRead, sendDocument, sendText } from '~/server/whatsapp/client';
 import { pdfText, readBilanText, type BilanReading } from './bilan';
-import { isPdf, loadCabinetConfig, readPrescription, sha256, type CabinetConfig } from './config';
+import { isPdf, sha256 } from './pdf';
 import { decide, type Received } from './decide';
 import { claimDispatch, markDispatchFailed, markDispatchSent } from './dispatch';
 import { prescriptionCaption, replyText } from './messages';
+import { getSettings, patientsForPhone, prescriptionData } from './patients';
 import { canReadScans, readScannedBilan } from './scan-reader';
 
 const log = logger.child({ module: 'process' });
@@ -30,7 +30,7 @@ export type Channel = {
   readScan?: (pdf: Buffer) => Promise<BilanReading>;
 };
 
-export type Deps = { channel: Channel; configDir: string };
+export type Deps = { channel: Channel };
 
 export const whatsappDeps = (): Deps => ({
   channel: {
@@ -40,7 +40,6 @@ export const whatsappDeps = (): Deps => ({
     sendDocument,
     readScan: canReadScans() ? readScannedBilan : undefined,
   },
-  configDir: env.CONFIG_DIR,
 });
 
 // One conversation is handled by one worker at a time (single instance; with several instances this becomes a
@@ -86,17 +85,16 @@ async function handle(conversation: Conversation, message: Message, deps: Deps) 
     const received = await receive(message, channel);
     const patientIds = received.kind === 'document' && received.isPdf ? received.reading.patientIds : [];
 
-    let config: CabinetConfig;
-    try {
-      config = await loadCabinetConfig(deps.configDir);
-    } catch (error) {
-      log.error({ err: error }, 'cabinet configuration invalid: nothing sent');
+    // Read for every message: a change made in the back-office applies to the next bilan
+    const [settings, patients] = await Promise.all([getSettings(), patientsForPhone(to)]);
+    if (!settings) {
+      log.error('practice not set up (no settings): nothing sent');
       await reply(conversation, replyText('CONFIG_ERROR', { cabinet: '' }), channel, replyTo);
-      return finish(message, { outcome: 'CONFIG_ERROR', patientIds, error: (error as Error).message });
+      return finish(message, { outcome: 'CONFIG_ERROR', patientIds, error: 'Réglages du cabinet absents' });
     }
 
-    const decision = decide({ senderWaId: to, received, config });
-    const ctx = { cabinet: config.cabinet.nom, timeZone: config.cabinet.fuseau_horaire };
+    const decision = decide({ senderWaId: to, received, patients });
+    const ctx = { cabinet: settings.cabinetName, timeZone: settings.timeZone };
     log.info(
       { messageId: message.id, patientIds, decision: 'outcome' in decision ? decision.outcome : 'send' },
       'decided',
@@ -109,13 +107,14 @@ async function handle(conversation: Conversation, message: Message, deps: Deps) 
 
     // Send: re-checked here on purpose, the recipient must be the patient's own number.
     const { patient } = decision;
-    if (patient.telephone !== to) throw new Error('recipient check failed: patient number differs from the sender');
-    const prescription = await readPrescription(deps.configDir, patient.ordonnance.fichier);
+    if (patient.phone !== to) throw new Error('recipient check failed: patient number differs from the sender');
+    const prescription = await prescriptionData(patient.prescription.id);
 
     const claim = await claimDispatch({
       patientId: patient.id,
       prescriptionFile: prescription.fileName,
       prescriptionSha256: prescription.sha256,
+      prescriptionId: patient.prescription.id,
       waId: to,
       messageId: message.id,
     });
@@ -131,12 +130,12 @@ async function handle(conversation: Conversation, message: Message, deps: Deps) 
       return finish(message, { outcome, patientIds });
     }
 
-    const caption = prescriptionCaption(config.cabinet.nom);
+    const caption = prescriptionCaption(settings.cabinetName);
     let wamid: string;
     try {
       wamid = await channel.sendDocument(
         to,
-        { data: prescription.data, fileName: prescription.fileName, caption },
+        { data: Buffer.from(prescription.data), fileName: prescription.fileName, caption },
         replyTo,
       );
     } catch (error) {

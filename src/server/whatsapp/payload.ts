@@ -27,7 +27,17 @@ const valueSchema = z.object({
   metadata: z.object({ phone_number_id: z.string(), display_phone_number: z.string().optional() }),
   contacts: z.array(z.object({ wa_id: z.string(), profile: z.object({ name: z.string() }).optional() })).optional(),
   messages: z.array(messageSchema).optional(),
-  statuses: z.array(z.object({ id: z.string(), status: z.string(), recipient_id: z.string().optional() })).optional(),
+  statuses: z
+    .array(
+      z.object({
+        id: z.string(), // wamid of the message we sent
+        status: z.string(), // sent, delivered, read, failed
+        timestamp: z.string().optional(),
+        recipient_id: z.string().optional(),
+        errors: z.array(z.object({ code: z.number().optional(), title: z.string().optional() })).optional(),
+      }),
+    )
+    .optional(),
 });
 
 export const webhookPayloadSchema = z.object({
@@ -78,6 +88,38 @@ export function extractMessages(payload: WebhookPayload): InboundMessage[] {
           fileName: m.document?.filename ?? null,
           mimeType: media?.mime_type ?? null,
           timestamp: new Date(Number(m.timestamp) * 1000),
+        });
+      }
+    }
+  }
+  return result;
+}
+
+export type DeliveryUpdate = {
+  wamid: string;
+  status: 'SENT' | 'DELIVERED' | 'READ' | 'FAILED';
+  at: Date;
+  error: string | null;
+};
+
+const DELIVERY = { sent: 'SENT', delivered: 'DELIVERED', read: 'READ', failed: 'FAILED' } as const;
+
+/** Delivery reports for the messages we sent (sent → delivered → read, or failed). Unknown statuses are skipped. */
+export function extractStatuses(payload: WebhookPayload, phoneNumberId: string): DeliveryUpdate[] {
+  const result: DeliveryUpdate[] = [];
+  for (const entry of payload.entry) {
+    for (const change of entry.changes) {
+      const value = change.value;
+      if (change.field !== 'messages' || !value?.statuses || value.metadata.phone_number_id !== phoneNumberId) continue;
+      for (const s of value.statuses) {
+        const status = DELIVERY[s.status as keyof typeof DELIVERY];
+        if (!status) continue;
+        const error = s.errors?.[0];
+        result.push({
+          wamid: s.id,
+          status,
+          at: s.timestamp ? new Date(Number(s.timestamp) * 1000) : new Date(),
+          error: error ? `${error.code ?? ''} ${error.title ?? ''}`.trim() : null,
         });
       }
     }

@@ -3,7 +3,8 @@ import { processConversation } from '~/server/cabinet/process';
 import { env, requireEnv } from '~/server/config/env';
 import { logger } from '~/server/config/logger';
 import { recordInbound } from '~/server/whatsapp/inbound';
-import { extractMessages, webhookPayloadSchema } from '~/server/whatsapp/payload';
+import { recordDeliveries } from '~/server/whatsapp/delivery';
+import { extractMessages, extractStatuses, webhookPayloadSchema } from '~/server/whatsapp/payload';
 import { isValidSignature } from '~/server/whatsapp/signature';
 
 const log = logger.child({ module: 'whatsapp-webhook' });
@@ -56,6 +57,10 @@ export async function POST(req: NextRequest) {
     log.info({ wamid: message.wamid, kind: message.kind, conversationId: stored.conversation.id }, 'message received');
     toProcess.add(stored.conversation.id);
   }
+
+  // Delivery reports (sent → delivered → read, or failed) for the messages we sent: quick updates, done now.
+  const deliveries = await recordDeliveries(extractStatuses(parsed.data, ourNumber));
+  if (deliveries) log.debug({ deliveries }, 'delivery reports recorded');
 
   // Handled after the 200 is sent. Best effort: if the server stops midway, the messages stay RECEIVED and are
   // handled with the sender's next message.

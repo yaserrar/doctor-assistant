@@ -11,7 +11,6 @@ import { parseArgs } from 'node:util';
 import { normalizePhone } from '../src/server/cabinet/phone';
 import { processConversation, type Channel } from '../src/server/cabinet/process';
 import { canReadScans, readScannedBilan } from '../src/server/cabinet/scan-reader';
-import { env } from '../src/server/config/env';
 import { prisma } from '../src/server/config/prisma';
 import { recordInbound } from '../src/server/whatsapp/inbound';
 
@@ -55,7 +54,7 @@ const stored = await recordInbound({
   timestamp: new Date(),
 });
 console.log(`← +${from} ${file ? path.basename(file) : `« ${values.text} »`}`);
-await processConversation(stored!.conversation.id, { channel, configDir: env.CONFIG_DIR });
+await processConversation(stored!.conversation.id, { channel });
 const handled = await prisma.message.findUniqueOrThrow({ where: { id: stored!.message.id } });
 console.log(`\nDécision : ${handled.outcome} (identifiants lus : ${handled.patientIds.join(', ') || 'aucun'})`);
 await prisma.$disconnect();

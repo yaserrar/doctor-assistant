@@ -8,5 +8,7 @@ function assertTestDatabase() {
 
 export async function resetDatabase() {
   assertTestDatabase();
-  await prisma.$executeRawUnsafe('TRUNCATE dispatches, attachments, messages, conversations RESTART IDENTITY CASCADE');
+  await prisma.$executeRawUnsafe(
+    'TRUNCATE dispatches, attachments, messages, conversations, prescriptions, patients, settings RESTART IDENTITY CASCADE',
+  );
 }

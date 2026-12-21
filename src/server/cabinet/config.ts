@@ -1,14 +1,15 @@
-import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import { normalizePhone } from './phone';
+import { isPdf, sha256 } from './pdf';
 
 /**
- * The doctor's configuration: config/cabinet.yaml (patients, their number, the prescription the doctor authorises)
- * and config/ordonnances/ (the PDFs). Edited without touching code, and read again for every message, so a change
- * applies to the next bilan without a restart. Keys are in French because the doctor edits this file.
+ * The initial import format, read only by `npm run db:seed` (prisma/seed.mts), never by the running app:
+ * config/cabinet.yaml (practice, patients, their number, the prescription the doctor authorises) and
+ * config/ordonnances/ (the PDFs). After the import, everything is edited in the back-office. Keys are in French
+ * because the doctor may write this file; errors are listed in French with their place in the file.
  */
 
 const fileName = z
@@ -129,6 +130,3 @@ export async function readPrescription(configDir: string, file: string): Promise
   if (!isPdf(data)) throw new ConfigError(`ordonnances/${name} n'est pas un PDF`);
   return { fileName: name, data, sha256: sha256(data) };
 }
-
-export const isPdf = (data: Buffer) => data.subarray(0, 5).toString('latin1') === '%PDF-';
-export const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex');

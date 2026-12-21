@@ -17,8 +17,9 @@
     "db:generate": "prisma generate",
     "db:studio": "prisma studio",
     "postinstall": "prisma generate",
-    "config:check": "tsx scripts/check-config.mts",
-    "simulate": "tsx --conditions=react-server --tsconfig tsconfig.json scripts/simulate.mts"
+    "simulate": "tsx --conditions=react-server --tsconfig tsconfig.json scripts/simulate.mts",
+    "db:seed": "tsx --conditions=react-server --tsconfig tsconfig.json prisma/seed.mts",
+    "db:reset": "prisma migrate reset --force && npm run db:seed"
   },
   "dependencies": {
     "@google/genai": "3.12.0",
