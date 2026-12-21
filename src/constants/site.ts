@@ -1,5 +1,6 @@
-/** Name and copy used by the layout, metadata, Open Graph image and sitemap. */
+/** Name and copy used by the layout and metadata. */
 export const site = {
-  name: 'Doctor assistant',
-  description: 'A full-stack Next.js app: Route Handlers for the API, React for the UI, one codebase.',
+  name: 'Assistant ordonnances',
+  description:
+    'Reçoit les résultats d’analyse envoyés sur WhatsApp et transmet à chaque patient l’ordonnance autorisée par son médecin.',
 };

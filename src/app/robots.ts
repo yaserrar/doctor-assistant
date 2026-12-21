@@ -1,9 +1,6 @@
 import type { MetadataRoute } from 'next';
-import { env } from '~/server/config/env';
 
+/** A medical service: nothing here is meant for search engines. */
 export default function robots(): MetadataRoute.Robots {
-  return {
-    rules: { userAgent: '*', allow: '/', disallow: ['/api/'] },
-    sitemap: `${env.APP_URL}/sitemap.xml`,
-  };
+  return { rules: { userAgent: '*', disallow: '/' } };
 }

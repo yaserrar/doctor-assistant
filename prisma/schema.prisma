@@ -1,5 +1,9 @@
 // Prisma 7: the client is generated into src/generated/prisma (git-ignored; postinstall runs prisma generate).
 // The connection URL lives in prisma.config.ts (DATABASE_URL). After a change: npm run db:migrate -- --name <change>
+//
+// Patients and prescriptions are NOT stored here: they live in config/cabinet.yaml + config/ordonnances/, which the
+// doctor edits without touching code. The database keeps what happened: messages, the bilans received and every
+// prescription sent (the journal that prevents a second send).
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -9,4 +13,115 @@ datasource db {
   provider = "postgresql"
 }
 
-// Add your models here, then: npm run db:migrate -- --name init
+/// One WhatsApp thread with one phone number (wa_id = the number in international format, digits only).
+model Conversation {
+  id          String    @id @default(cuid())
+  waId        String    @unique
+  profileName String?
+  createdAt   DateTime  @default(now())
+  messages    Message[]
+
+  @@map("conversations")
+}
+
+enum Direction {
+  INBOUND
+  OUTBOUND
+}
+
+enum MessageKind {
+  TEXT
+  DOCUMENT
+  OTHER
+}
+
+enum MessageStatus {
+  RECEIVED // inbound, not handled yet
+  PROCESSED // inbound, handled
+  SENT // outbound, accepted by WhatsApp
+  FAILED
+}
+
+/// What the bot decided for an inbound message. Kept for the doctor's journal.
+enum Outcome {
+  PRESCRIPTION_SENT
+  ALREADY_SENT // this prescription had already been sent to this patient: not sent again
+  SEND_IN_DOUBT // an earlier send was interrupted: not sent again until someone checks
+  SEND_FAILED
+  NO_PRESCRIPTION // patient identified, but no prescription authorised by the doctor
+  PATIENT_MISMATCH // the bilan names a patient who is not attached to the sender's number
+  UNKNOWN_SENDER // the number is attached to no patient
+  UNREADABLE // no patient id (or several) found in the document
+  NOT_LAB_RESULT // a PDF that does not look like an analysis result
+  NOT_PDF // a document or image that is not a PDF
+  HELP // a text or other message: the bot explains what to send
+  CONFIG_ERROR // config/cabinet.yaml is invalid: nothing sent
+}
+
+model Message {
+  id             String        @id @default(cuid())
+  conversationId String
+  conversation   Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  wamid          String?       @unique // WhatsApp message id: Meta may deliver the same webhook twice
+  direction      Direction
+  kind           MessageKind
+  text           String?
+  mediaId        String?
+  fileName       String?
+  mimeType       String?
+  /// Patient ids read in the received document (usually one)
+  patientIds     String[]
+  outcome        Outcome?
+  status         MessageStatus
+  error          String?
+  createdAt      DateTime      @default(now())
+  attachment     Attachment?
+  dispatches     Dispatch[]
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+/// The received bilan itself, so the doctor keeps it (WhatsApp media links expire).
+model Attachment {
+  id        String   @id @default(cuid())
+  messageId String   @unique
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  sha256    String
+  fileName  String?
+  mimeType  String
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  @@index([sha256])
+  @@map("attachments")
+}
+
+enum DispatchStatus {
+  PENDING // claimed, being sent
+  SENT
+  FAILED // can be claimed again by the patient's next bilan
+}
+
+/// One prescription sent to one patient. The unique key is what guarantees a single send: a second bilan, a retried
+/// webhook or two messages processed at the same time cannot create a second row for the same file and patient.
+/// Replacing the PDF in config/ordonnances (new content, new sha256) authorises a new send.
+model Dispatch {
+  id                 String         @id @default(cuid())
+  patientId          String
+  prescriptionFile   String
+  prescriptionSha256 String
+  /// The number it went to (always the number the bilan came from)
+  waId               String
+  messageId          String // the inbound bilan that triggered it
+  message            Message        @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  status             DispatchStatus
+  outboundWamid      String?
+  error              String?
+  createdAt          DateTime       @default(now())
+  sentAt             DateTime?
+
+  @@unique([patientId, prescriptionSha256])
+  @@map("dispatches")
+}

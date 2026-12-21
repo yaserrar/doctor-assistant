@@ -31,3 +31,6 @@ pnpm-debug.log*
 .DS_Store
 .vercel
 *.pem
+
+# Real cabinet configuration (patients' phone numbers): config/cabinet.example.yaml is the committed template
+config/cabinet.yaml

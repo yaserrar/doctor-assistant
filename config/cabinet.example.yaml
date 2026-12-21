@@ -1,0 +1,31 @@
+# Configuration du cabinet : modifiable sans toucher au code.
+# Copiez ce fichier en config/cabinet.yaml et adaptez-le. Il est relu à chaque message reçu :
+# une modification s'applique au bilan suivant, sans redémarrer.
+# Vérifier le fichier : npm run config:check
+
+cabinet:
+  nom: Cabinet médical de démonstration
+  fuseau_horaire: Europe/Paris # pour les dates dans les réponses
+
+# Un patient = son identifiant (celui écrit sur ses bilans), son numéro WhatsApp au format international,
+# et l'ordonnance que le médecin a préparée pour lui.
+#  - fichier : un PDF du dossier config/ordonnances/
+#  - autorisee : true pour que l'ordonnance parte automatiquement à la réception d'un bilan, false pour la retenir
+# Une ordonnance n'est envoyée qu'une fois par patient. Pour en envoyer une nouvelle, déposez un nouveau PDF
+# (ou remplacez le contenu du fichier) : chaque version n'est envoyée qu'une fois.
+# Plusieurs patients peuvent partager un numéro (parent et enfants) : le bilan dit de quel patient il s'agit.
+
+patients:
+  - id: P01
+    nom: Patient fictif 1 # facultatif, pour le cabinet uniquement
+    telephone: '+33 6 00 00 00 01'
+    ordonnance:
+      fichier: ordonnance-P01.pdf
+      autorisee: true
+
+  - id: P02
+    nom: Patient fictif 2
+    telephone: '+33 6 00 00 00 02'
+    ordonnance:
+      fichier: ordonnance-P02.pdf
+      autorisee: true
