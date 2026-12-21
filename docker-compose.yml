@@ -1,0 +1,45 @@
+# Local PostgreSQL: docker compose up -d db
+# The whole app, production build (migrations run first): docker compose up --build
+# Secrets come from .env next to this file. The app listens on http://localhost:3001.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: doctor_assistant
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d doctor_assistant']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build: .
+    image: doctor-assistant
+    command: ['node', 'node_modules/prisma/build/index.js', 'migrate', 'deploy']
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/doctor_assistant
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: .
+    image: doctor-assistant
+    ports:
+      - '3001:3000'
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/doctor_assistant
+      LOG_LEVEL: info
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:

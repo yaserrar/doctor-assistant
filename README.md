@@ -138,5 +138,46 @@ nothing; a refused send is retried, an interrupted one is not; a new PDF is sent
 applies to the next message; a scanned bilan is read by the AI reader and still checked against the number;
 delivery reports move forward only, and an undeliverable prescription becomes retryable.
 
+## Delivery: what was run, what is proposed
+
+| Deliverable  | File                       | Run here                                                                      | Proposed (not run)                                  |
+| ------------ | -------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------- |
+| App, tests   | `src/`, `npm test`         | yes, see Tested commands                                                      |                                                     |
+| CI/CD        | `.github/workflows/ci.yml` | `actionlint` passes                                                           | the workflow itself, on GitHub                      |
+| Docker image | `Dockerfile`               | no (Docker is not installed on this machine)                                  | `docker compose up --build`, and the CI `image` job |
+| Production   | `docker-compose.prod.yml`  | no                                                                            | the deploy below                                    |
+| Google Cloud | `infra/main.tf`            | `terraform fmt -check`, `terraform init -backend=false`, `terraform validate` | `terraform plan` / `apply`                          |
+
+**CI/CD** (`.github/workflows/ci.yml`). Triggers: pull requests, pushes on `main`, manual runs.
+
+1. `check`: `npm ci`, typecheck, lint, format check, migrations applied to a PostgreSQL service container and
+   compared with the schema (`prisma migrate diff --exit-code`), the 69 tests, production build.
+2. `image` (needs `check`): builds the production image with the repository's Dockerfile; nothing is pushed.
+3. `deploy` (needs `image`, `main` only, and only once `DEPLOY_HOST` is set): over SSH, fast-forwards the server
+   to the tested commit and runs `docker compose -f docker-compose.prod.yml up -d --build` (migrations run in
+   their own container before the new web container starts), then calls `/api/health` until it answers.
+
+Any red step stops everything after it: a failing test never builds an image, a failing image never deploys.
+Pull requests stop after `image`. Deploys never overlap (`concurrency: deploy-production`).
+
+**Production (proposed).** On a server with Traefik and the shared PostgreSQL (`proxy` and `data` networks):
+
+```bash
+git clone <repo> /srv/doctor-assistant && cd /srv/doctor-assistant
+cp .env.example .env            # production values, APP_HOST and APP_URL included
+docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml run --rm seed     # first time: import config/cabinet.yaml
+```
+
+Then set `https://<APP_HOST>/api/whatsapp/webhook` as the webhook in Meta.
+
+**Google Cloud (proposed, `infra/main.tf`).** Parameters: `project_id`, `region` (default `europe-west9`,
+Paris), `image`. Declared: the Cloud Run service, its runtime service account (`doctor-assistant-run`) and the
+link between them (`template.service_account`), one Secret Manager secret per sensitive variable with read
+access granted to that account only, Artifact Registry for the image, public invoker access (Meta must reach
+the webhook). Described in comments: Cloud SQL with a private IP, the migration job, the CI identity through
+Workload Identity Federation, the domain mapping and monitoring. Cloud Run is pinned to one always-on instance:
+the per-conversation queue is in memory, and the reply is sent after the webhook's 200.
+
 TypeScript (strict), Next.js 16 (Route Handlers, Server Components and Actions), Prisma 7 + PostgreSQL, zod,
 unpdf, pino, vitest. Created with forge.

@@ -1,0 +1,15 @@
+# Keep local env files, real patient data, dependencies and build output out of the image
+.env
+.env.*
+!.env.example
+config/cabinet.yaml
+.git
+.github
+.next
+node_modules
+src/generated
+coverage
+infra
+fixtures
+*.tsbuildinfo
+.DS_Store

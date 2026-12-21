@@ -1,0 +1,49 @@
+# Production on the shared server (Traefik for HTTPS, shared Postgres on the "data" network), as the other apps:
+#   git pull --ff-only && docker compose -f docker-compose.prod.yml up -d --build
+# First time only, import the practice: docker compose -f docker-compose.prod.yml run --rm seed
+# .env on the server holds DATABASE_URL (role doctor_assistant on the shared Postgres), the WhatsApp values,
+# the back-office login and APP_URL. It is never committed.
+services:
+  migrate:
+    build:
+      context: .
+      args:
+        APP_URL: ${APP_URL}
+    image: doctor-assistant
+    command: ['node', 'node_modules/prisma/build/index.js', 'migrate', 'deploy']
+    env_file: .env
+    networks: [data]
+
+  seed:
+    image: doctor-assistant
+    profiles: [seed] # only with "run --rm seed"
+    command: ['npm', 'run', 'db:seed']
+    env_file: .env
+    volumes:
+      - ./config:/app/config:ro # cabinet.yaml + ordonnances/, kept on the server only
+    networks: [data]
+
+  web:
+    image: doctor-assistant
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      LOG_LEVEL: info
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [proxy, data]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=proxy
+      - traefik.http.routers.doctor-assistant.rule=Host(`${APP_HOST}`)
+      - traefik.http.routers.doctor-assistant.entrypoints=websecure
+      - traefik.http.routers.doctor-assistant.tls.certresolver=letsencryptresolver
+      - traefik.http.routers.doctor-assistant.middlewares=secure-headers@docker
+      - traefik.http.services.doctor-assistant.loadbalancer.server.port=3000
+
+networks:
+  proxy:
+    external: true
+  data:
+    external: true
