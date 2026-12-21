@@ -95,8 +95,8 @@ jobs:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
           HOST: ${{ vars.DEPLOY_HOST }}
-          USER: ${{ vars.DEPLOY_USER || 'deploy' }}
-          APP_DIR: ${{ vars.DEPLOY_PATH || '/srv/doctor-assistant' }}
+          USER: ${{ vars.DEPLOY_USER || 'root' }}
+          APP_DIR: ${{ vars.DEPLOY_PATH || '/root/doctor-assistant' }}
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519

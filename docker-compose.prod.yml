@@ -1,46 +1,64 @@
-# Production on the shared server (Traefik for HTTPS, shared Postgres on the "data" network), as the other apps:
+# Doctor's prescription assistant: https://ordonnances.asrar.software
+# Needs the shared infrastructure from ../devops (Traefik, Postgres and the `proxy` + `data` networks).
+# Configured by .env next to this file (production values, never committed: see .env.example).
+#
 #   git pull --ff-only && docker compose -f docker-compose.prod.yml up -d --build
-# First time only, import the practice: docker compose -f docker-compose.prod.yml run --rm seed
-# .env on the server holds DATABASE_URL (role doctor_assistant on the shared Postgres), the WhatsApp values,
-# the back-office login and APP_URL. It is never committed.
+#
+# Containers (one image, built once by `web`):
+#   migrate   applies Prisma migrations, then exits; `web` waits for it
+#   web       the Next.js app (webhook + back-office), behind Traefik
+#   seed      one-off, first deploy only: docker compose -f docker-compose.prod.yml run --rm seed
+#             (imports config/cabinet.yaml + config/ordonnances/, kept on the server only, never in git)
+
+name: doctor-assistant
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: '10m', max-file: '3' }
+
+x-app: &app
+  image: doctor-assistant:latest
+  pull_policy: never
+  env_file: .env
+  logging: *logging
+  networks: [data]
+
 services:
-  migrate:
+  web:
+    <<: *app
     build:
       context: .
+      dockerfile: Dockerfile
       args:
-        APP_URL: ${APP_URL}
-    image: doctor-assistant
-    command: ['node', 'node_modules/prisma/build/index.js', 'migrate', 'deploy']
-    env_file: .env
-    networks: [data]
-
-  seed:
-    image: doctor-assistant
-    profiles: [seed] # only with "run --rm seed"
-    command: ['npm', 'run', 'db:seed']
-    env_file: .env
-    volumes:
-      - ./config:/app/config:ro # cabinet.yaml + ordonnances/, kept on the server only
-    networks: [data]
-
-  web:
-    image: doctor-assistant
+        APP_URL: https://ordonnances.asrar.software
+    pull_policy: build
+    container_name: doctor-assistant-web
     restart: unless-stopped
-    env_file: .env
     environment:
       LOG_LEVEL: info
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
     networks: [proxy, data]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
     labels:
       - traefik.enable=true
       - traefik.docker.network=proxy
-      - traefik.http.routers.doctor-assistant.rule=Host(`${APP_HOST}`)
-      - traefik.http.routers.doctor-assistant.entrypoints=websecure
-      - traefik.http.routers.doctor-assistant.tls.certresolver=letsencryptresolver
-      - traefik.http.routers.doctor-assistant.middlewares=secure-headers@docker
-      - traefik.http.services.doctor-assistant.loadbalancer.server.port=3000
+      - traefik.http.routers.ordonnances.rule=Host(`ordonnances.asrar.software`)
+      - traefik.http.routers.ordonnances.entrypoints=websecure
+      - traefik.http.routers.ordonnances.tls.certresolver=letsencryptresolver
+      - traefik.http.routers.ordonnances.middlewares=secure-headers@docker
+      - traefik.http.services.ordonnances.loadbalancer.server.port=3000
+
+  migrate:
+    <<: *app
+    container_name: doctor-assistant-migrate
+    command: ['node', 'node_modules/prisma/build/index.js', 'migrate', 'deploy']
+
+  seed:
+    <<: *app
+    profiles: [seed] # only with "run --rm seed"
+    command: ['npm', 'run', 'db:seed']
+    volumes:
+      - ./config:/app/config:ro
 
 networks:
   proxy:

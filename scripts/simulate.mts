@@ -1,8 +1,8 @@
 /**
  * npm run simulate -- <file.pdf> --from <+33 6…>: sends a document to the bot as if it came from WhatsApp, without
  * WhatsApp. Uses the real configuration (config/) and the dev database; prints what the bot would send.
- * Example: npm run simulate -- fixtures/bilan-P01.pdf --from "+212 6 59 40 98 82"
- *          npm run simulate -- --text "Bonjour" --from "+212 6 59 40 98 82"
+ * Example: npm run simulate -- fixtures/bilan-P01.pdf --from "+212 6 12 34 56 78"
+ *          npm run simulate -- --text "Bonjour" --from "+212 6 12 34 56 78"
  */
 import 'dotenv/config';
 import { readFile } from 'node:fs/promises';

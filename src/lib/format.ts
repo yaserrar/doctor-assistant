@@ -1,6 +1,6 @@
 /** Display helpers shared by the back-office pages. Pure: safe on the server and in the browser. */
 
-/** WhatsApp IDs are digits only: 212659409882 → "+212 6 59 40 98 82", 33612345678 → "+33 6 12 34 56 78". */
+/** WhatsApp IDs are digits only: 212612345678 → "+212 6 12 34 56 78", 33612345678 → "+33 6 12 34 56 78". */
 export function formatPhone(waId: string): string {
   if (!/^\d+$/.test(waId)) return waId;
   const groups = (rest: string) => rest.replace(/^(\d)(\d{2})(\d{2})(\d{2})(\d{2})$/, '$1 $2 $3 $4 $5');

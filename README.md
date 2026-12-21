@@ -163,13 +163,13 @@ Pull requests stop after `image`. Deploys never overlap (`concurrency: deploy-pr
 **Production (proposed).** On a server with Traefik and the shared PostgreSQL (`proxy` and `data` networks):
 
 ```bash
-git clone <repo> /srv/doctor-assistant && cd /srv/doctor-assistant
-cp .env.example .env            # production values, APP_HOST and APP_URL included
+git clone git@github.com:yaserrar/doctor-assistant.git /root/doctor-assistant && cd /root/doctor-assistant
+cp .env.example .env            # production values (APP_URL = the public https URL)
 docker compose -f docker-compose.prod.yml up -d --build
 docker compose -f docker-compose.prod.yml run --rm seed     # first time: import config/cabinet.yaml
 ```
 
-Then set `https://<APP_HOST>/api/whatsapp/webhook` as the webhook in Meta.
+Then set `https://ordonnances.asrar.software/api/whatsapp/webhook` as the webhook in Meta.
 
 **Google Cloud (proposed, `infra/main.tf`).** Parameters: `project_id`, `region` (default `europe-west9`,
 Paris), `image`. Declared: the Cloud Run service, its runtime service account (`doctor-assistant-run`) and the

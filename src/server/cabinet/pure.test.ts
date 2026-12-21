@@ -9,7 +9,7 @@ describe('normalizePhone', () => {
   it('turns any international spelling into WhatsApp digits', () => {
     expect(normalizePhone('+33 6 12 34 56 78')).toBe('33612345678');
     expect(normalizePhone('0033 6.12.34.56.78')).toBe('33612345678');
-    expect(normalizePhone('+212-659-409-882')).toBe('212659409882');
+    expect(normalizePhone('+212-612-345-678')).toBe('212612345678');
   });
 });
 
