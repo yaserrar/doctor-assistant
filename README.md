@@ -5,11 +5,11 @@ WhatsApp number; the bot identifies the sender, finds the prescription the docto
 that patient, and sends the PDF back in the same conversation, once, and only to that patient. The practice
 follows everything, manages patients and uploads prescriptions in a back-office.
 
-**Demo video:** https://drive.google.com/file/d/1GTmPtznMOG-WBehzHDe0e36gngvOnX91/view (6 min 32, recorded on the
-deployed version: bilan → prescription, no second send, another patient's bilan refused, configuration changed in
-the back-office)
-**Live:** https://ordonnances.asrar.software · WhatsApp number **+1 555-655-4765** (Meta test number: it answers
-only the numbers added as test recipients)
+- **Demo video:** https://drive.google.com/file/d/1GTmPtznMOG-WBehzHDe0e36gngvOnX91/view (6 min 32, recorded on the
+  deployed version: bilan → prescription, no second send, another patient's bilan refused, configuration changed in
+  the back-office)
+- **Live:** https://ordonnances.asrar.software · WhatsApp number **+1 555-655-4765** (Meta test number: it answers
+  only the numbers added as test recipients)
 
 | Piece                                          | Where                                                               | Status                               |
 | ---------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------ |
